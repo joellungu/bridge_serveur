@@ -9,6 +9,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.middleware.dto.DgiInvoiceRequest;
 import org.middleware.dto.DgiResponse;
+import org.middleware.models.Entreprise;
+import org.middleware.models.EnvironnementDgi;
 import org.middleware.models.InvoiceEntity;
 
 import java.io.IOException;
@@ -49,6 +51,10 @@ public class DgiService {
 
     @ConfigProperty(name = "dgi.api.test-company-emails")
     String testCompanyEmails;
+
+    /** Environnement des entreprises sans choix propre : TEST avant l'homologation, PRODUCTION après. */
+    @ConfigProperty(name = "dgi.environnement.defaut", defaultValue = "PRODUCTION")
+    String environnementDefaut;
 
     /** Comparer les totaux DGI au calcul SFE avant de confirmer (protocole e-MCF). */
     @ConfigProperty(name = "dgi.totals.check", defaultValue = "true")
@@ -358,23 +364,108 @@ public class DgiService {
 
     private String resolveInvoiceApiUrl(InvoiceEntity invoice) {
         String email = invoice != null ? invoice.email : null;
-        return isTestCompany(email) ? invoiceApiTestUrl : invoiceApiProdUrl;
+        return environnementPour(email) == EnvironnementDgi.TEST ? invoiceApiTestUrl : invoiceApiProdUrl;
     }
 
     private String resolveInfoApiUrl(String companyEmail) {
-        return isTestCompany(companyEmail) ? infoApiTestUrl : infoApiProdUrl;
+        return environnementPour(companyEmail) == EnvironnementDgi.TEST ? infoApiTestUrl : infoApiProdUrl;
     }
 
-    private boolean isTestCompany(String email) {
-        if (email == null || email.isBlank()) {
-            return false;
+    /** Environnement e-MCF de l'entreprise : son choix, sinon la liste de test, sinon le défaut. */
+    public EnvironnementDgi environnementPour(String email) {
+        Entreprise e = null;
+        if (email != null && !email.isBlank()) {
+            e = Entreprise.find("lower(email) = ?1", email.trim().toLowerCase()).firstResult();
         }
-        String normalizedEmail = email.trim().toLowerCase();
-        Set<String> testEmails = Arrays.stream(testCompanyEmails == null ? new String[0] : testCompanyEmails.split(","))
-                .map(value -> value.trim().toLowerCase())
-                .filter(value -> !value.isBlank())
-                .collect(Collectors.toSet());
-        return testEmails.contains(normalizedEmail);
+        return environnementPour(e != null ? e.environnementDgi : null, email);
+    }
+
+    /** Même règle, pour une entreprise pas encore enregistrée (inscription). */
+    public EnvironnementDgi environnementPour(String choixEntreprise, String email) {
+        return EnvironnementDgi.choisir(choixEntreprise, email, testCompanyEmails, environnementDefaut);
+    }
+
+    // ------------------------------------------------------------------
+    // Vérification d'un jeton e-MCF (inscription, passage en production)
+    // ------------------------------------------------------------------
+
+    /**
+     * Résultat de GET {api_info}/status avec le jeton (e-MCF API v1.3, StatusResponseDto).
+     * statut : VALIDE, REFUSE (la DGI rejette le jeton) ou INJOIGNABLE (réseau, API arrêtée).
+     */
+    public record VerificationDgi(String statut, String environnement, String nif, String nim,
+                                  String jetonValideJusqua, String message) {
+        public boolean valide() {
+            return "VALIDE".equals(statut);
+        }
+
+        public boolean refuse() {
+            return "REFUSE".equals(statut);
+        }
+    }
+
+    public VerificationDgi verifierJeton(EnvironnementDgi environnement, String jeton) {
+        String env = environnement.name();
+        if (jeton == null || jeton.isBlank()) {
+            return new VerificationDgi("REFUSE", env, null, null, null, "Jeton e-MCF manquant.");
+        }
+        String url = (environnement == EnvironnementDgi.TEST ? infoApiTestUrl : infoApiProdUrl) + "/status";
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(12))
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + jeton.trim())
+                    .GET()
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            return lireStatut(environnement, response.statusCode(), response.body());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new VerificationDgi("INJOIGNABLE", env, null, null, null, "Vérification DGI interrompue.");
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Statut e-MCF injoignable (" + env + ")", e);
+            return new VerificationDgi("INJOIGNABLE", env, null, null, null,
+                    "API DGI " + env + " injoignable : le jeton sera vérifié au premier envoi.");
+        }
+    }
+
+    /** Interprétation de la réponse de /status (séparée pour être testée sans réseau). */
+    public VerificationDgi lireStatut(EnvironnementDgi environnement, int codeHttp, String corps) {
+        String env = environnement.name();
+        if (codeHttp == 401 || codeHttp == 403) {
+            return new VerificationDgi("REFUSE", env, null, null, null,
+                    "La DGI refuse ce jeton sur l'environnement " + env + " (HTTP " + codeHttp + "). "
+                            + "Vérifiez qu'il s'agit bien d'un jeton " + env + " et qu'il n'a pas expiré.");
+        }
+        if (codeHttp < 200 || codeHttp >= 300) {
+            return new VerificationDgi("INJOIGNABLE", env, null, null, null,
+                    "API DGI " + env + " indisponible (HTTP " + codeHttp + ").");
+        }
+        JsonNode json;
+        try {
+            json = corps == null || corps.isBlank() ? mapper.createObjectNode() : mapper.readTree(corps);
+        } catch (Exception e) {
+            return new VerificationDgi("INJOIGNABLE", env, null, null, null, "Réponse DGI illisible.");
+        }
+        String nif = extractField(json, "nif");
+        String nim = extractField(json, "nim");
+        String validite = extractField(json, "tokenValid");
+        if (!json.path("status").asBoolean(false)) {
+            return new VerificationDgi("INJOIGNABLE", env, nif, nim, validite,
+                    "L'API DGI " + env + " répond mais n'est pas opérationnelle.");
+        }
+        return new VerificationDgi("VALIDE", env, nif, nim, validite,
+                "Jeton e-MCF valide (" + env + ")" + (nim != null ? ", e-MCF " + nim : "")
+                        + (validite != null ? ", valable jusqu'au " + validite : "") + ".");
+    }
+
+    /** NIF comparés sans espaces ni casse. */
+    public static boolean memeNif(String a, String b) {
+        if (a == null || b == null) {
+            return true;
+        }
+        return a.replaceAll("\\s", "").equalsIgnoreCase(b.replaceAll("\\s", ""));
     }
 
     private JsonNode parseDgiResponse(HttpResponse<String> response) throws IOException {

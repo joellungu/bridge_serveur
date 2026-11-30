@@ -81,42 +81,18 @@ public class InvoiceResource {
     InvoiceNormalizationService normalisationService;
 
     @GET
-    @Path("test")
-    @PermitAll
-    public String test(){
-        return "Ok";
-    }
-
-    @GET
     @Path("/all")
-    public List<InvoiceEntity> list2() {
-
-        //
-        List<InvoiceEntity> invoices = InvoiceEntity.listAll();
-        //
-        return invoices;
-    }
-
-    @GET
-    @Path("/debug")
     @PermitAll
-    @Produces(MediaType.APPLICATION_JSON)
-    public JsonObject debug(@Context SecurityContext ctx) {
-        JsonObjectBuilder builder = Json.createObjectBuilder();
-
-        // Subject
-        if (ctx.getUserPrincipal() != null) {
-            builder.add("subject", ctx.getUserPrincipal().getName());
-            String email = jwt.getClaim("email");
-            builder.add("email", email);
+    @Operation(summary = "Lister les factures de l'entreprise authentifiee")
+    public Response list2() {
+        // Avant : InvoiceEntity.listAll() renvoyait les factures de toutes les entreprises.
+        Entreprise entreprise = getAuthenticatedEntreprise();
+        if (entreprise == null) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(ApiResponse.error("UNAUTHORIZED", "Authentification requise"))
+                    .build();
         }
-
-        // Rôles
-        builder.add("isUserInRole USER", ctx.isUserInRole("USER"));
-        builder.add("isUserInRole ADMIN", ctx.isUserInRole("ADMIN"));
-
-        // Claims via injection
-        return builder.build();
+        return Response.ok(InvoiceEntity.list("nif", entreprise.nif)).build();
     }
 
     /**
@@ -419,7 +395,7 @@ public class InvoiceResource {
         try {
             // Récupérer l'entreprise connectée
             String email = jwt.getClaim("email");
-            Entreprise entreprise = Entreprise.find("email", email).firstResult();
+            Entreprise entreprise = siActive(Entreprise.find("email", email).firstResult());
 
             if (entreprise == null) {
                 return Response.status(Response.Status.UNAUTHORIZED)
@@ -538,7 +514,7 @@ public class InvoiceResource {
 
             // Récupérer l'entreprise connectée
             String email = jwt.getClaim("email");
-            Entreprise entreprise = Entreprise.find("email", email).firstResult();
+            Entreprise entreprise = siActive(Entreprise.find("email", email).firstResult());
 
             if (entreprise == null) {
                 return Response.status(Response.Status.UNAUTHORIZED)
@@ -1082,19 +1058,24 @@ public class InvoiceResource {
             };
         }
 
+    /** Entreprise suspendue par la plateforme : traitee comme inconnue. */
+    private static Entreprise siActive(Entreprise e) {
+        return e != null && e.estActif() ? e : null;
+    }
+
     private Entreprise getAuthenticatedEntreprise() {
         Object clientProperty = requestContext != null ? requestContext.getProperty("client") : null;
         if (clientProperty instanceof ApiClient apiClient) {
             if (apiClient.nif == null || apiClient.nif.isBlank()) {
                 return null;
             }
-            return Entreprise.find("nif", apiClient.nif).firstResult();
+            return siActive(Entreprise.find("nif", apiClient.nif).firstResult());
         }
 
         try {
             String email = jwt != null ? jwt.getClaim("email") : null;
             if (email != null && !email.isBlank()) {
-                return Entreprise.find("email", email).firstResult();
+                return siActive(Entreprise.find("email", email).firstResult());
             }
         } catch (Exception ignored) {
             // API-key requests do not carry JWT claims.

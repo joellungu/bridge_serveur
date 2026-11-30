@@ -84,7 +84,8 @@ public class DgiInfoResource {
     private Entreprise getAuthenticatedEntreprise() {
         Object clientProperty = requestContext != null ? requestContext.getProperty("client") : null;
         if (clientProperty instanceof ApiClient apiClient && apiClient.nif != null && !apiClient.nif.isBlank()) {
-            return Entreprise.find("nif", apiClient.nif).firstResult();
+            Entreprise e = Entreprise.find("nif", apiClient.nif).firstResult();
+            return e != null && e.estActif() ? e : null;
         }
         return null;
     }
