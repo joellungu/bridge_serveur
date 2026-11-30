@@ -49,6 +49,15 @@ public class CompteResource {
         m.put("environnementDgi", dgiService.environnementPour(e.environnementDgi, e.email).name());
         m.put("nim", e.nim);
         m.put("payeJusquau", e.payeJusquau);
+        // Identité de l'entreprise (ses propres données) : en-têtes des factures.
+        m.put("id", e.id);
+        m.put("email", e.email);
+        m.put("nomMagasin", e.nomMagasin);
+        m.put("idNat", e.idNat);
+        m.put("numeroImpot", e.numeroImpot);
+        m.put("rccm", e.rccm);
+        m.put("adresse", e.adresse);
+        m.put("telephone", e.telephone);
         return Response.ok(m).build();
     }
 

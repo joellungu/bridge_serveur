@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.middleware.models.CauseSuspension;
 import org.middleware.models.Entreprise;
 import org.middleware.models.EnvironnementDgi;
 import org.middleware.models.InvoiceEntity;
@@ -75,7 +76,13 @@ public class PlateformeResource {
             String jetonDgiValideJusqua,
             LocalDate payeJusquau,
             boolean paiementEnRetard,
-            boolean suspensionAutomatique) {
+            boolean suspensionAutomatique,
+            String causeSuspension,
+            boolean verrouTalo,
+            String causeVerrouTalo,
+            String motifVerrouTalo,
+            LocalDateTime verrouTaloLe,
+            boolean utilisable) {
     }
 
     /** Réactivation (paiement reçu) et/ou nouvelle échéance d'abonnement. */
@@ -102,6 +109,8 @@ public class PlateformeResource {
 
     public static class Suspension {
         public String motif;
+        /** IMPAYE (levé par un paiement), LITIGE ou AUTRE (levés à la main seulement). */
+        public String cause;
         /** Vrai : les cles d'API de l'entreprise sont aussi revoquees. */
         public boolean revoquerCles;
     }
@@ -119,7 +128,7 @@ public class PlateformeResource {
         LocalDateTime debutJour = LocalDate.now().atStartOfDay();
         return Map.of(
                 "entreprises", Entreprise.count(),
-                "entreprisesSuspendues", Entreprise.count("actif = false"),
+                "entreprisesSuspendues", Entreprise.count("actif = false or verrouTalo = true"),
                 "facturesAujourdhui", InvoiceEntity.count("createdAt >= ?1", debutJour),
                 "normaliseesAujourdhui", InvoiceEntity.count("createdAt >= ?1 and status = ?2", debutJour, CONFIRMEE),
                 "erreursAujourdhui", InvoiceEntity.count(
@@ -155,9 +164,14 @@ public class PlateformeResource {
     @Transactional
     public EntrepriseVue suspendre(@PathParam("id") UUID id, Suspension demande) {
         Entreprise e = trouver(id);
+        CauseSuspension cause = demande != null ? CauseSuspension.lire(demande.cause) : null;
+        // Déjà suspendu : on change la cause (ex. impayé devenu litige), pas la date.
+        if (e.bridgeActif() || e.suspenduLe == null) {
+            e.suspenduLe = LocalDateTime.now();
+        }
         e.actif = false;
         e.suspensionAutomatique = false;
-        e.suspenduLe = LocalDateTime.now();
+        e.causeSuspension = (cause != null ? cause : CauseSuspension.AUTRE).name();
         e.motifSuspension = demande != null && demande.motif != null ? demande.motif.trim() : null;
         if (demande != null && demande.revoquerCles) {
             cleApiService.revoquerTout(e);
@@ -180,6 +194,7 @@ public class PlateformeResource {
         }
         e.actif = true;
         e.suspensionAutomatique = false;
+        e.causeSuspension = null;
         e.suspenduLe = null;
         e.motifSuspension = null;
         if (paiement != null && paiement.payeJusquau != null) {
@@ -195,7 +210,7 @@ public class PlateformeResource {
     public EntrepriseVue paiement(@PathParam("id") UUID id, Paiement paiement) {
         Entreprise e = trouver(id);
         e.payeJusquau = paiement != null ? paiement.payeJusquau : null;
-        // Compte suspendu pour échéance dépassée : le paiement le réactive.
+        // Compte suspendu pour impayé : le paiement le réactive (pas un litige).
         AbonnementService.reactiverApresPaiement(e, AbonnementService.aujourdhui());
         return vue(e);
     }
@@ -313,14 +328,20 @@ public class PlateformeResource {
                 : InvoiceEntity.<InvoiceEntity>find("nif", Sort.descending("createdAt"), nif).firstResult();
         long cles = cleApiService.lister(e).stream().filter(CleApiService.VueCle::active).count();
         return new EntrepriseVue(e.id, e.nom, e.nomMagasin, e.nif, e.isf, e.email, e.telephone,
-                e.estActif(), e.creeLe, e.suspenduLe, e.motifSuspension,
+                e.bridgeActif(), e.creeLe, e.suspenduLe, e.motifSuspension,
                 (e.dgiToken != null && !e.dgiToken.isBlank()) || (e.token != null && !e.token.isBlank()),
                 factures, normalisees, erreurs, derniere != null ? derniere.createdAt : null, cles,
                 dgiService.environnementPour(e.environnementDgi, e.email).name(),
                 e.environnementDgi == null || e.environnementDgi.isBlank(),
                 e.nim, e.dgiJetonValideJusqua,
                 e.payeJusquau, e.paiementEnRetard(AbonnementService.aujourdhui()),
-                Boolean.TRUE.equals(e.suspensionAutomatique));
+                Boolean.TRUE.equals(e.suspensionAutomatique),
+                e.bridgeActif() ? null : e.causeBridge().name(),
+                e.verrouilleParTalo(),
+                e.verrouilleParTalo() ? e.causeTalo().name() : null,
+                e.motifVerrouTalo,
+                e.verrouTaloLe,
+                e.estActif());
     }
 
     private static String texte(String s) {

@@ -11,13 +11,15 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.logging.Logger;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.middleware.models.CauseSuspension;
 import org.middleware.models.Entreprise;
 
 /**
  * Abonnements : un client dont l'échéance « payé jusqu'au » est dépassée est suspendu
  * automatiquement (sur tous les canaux : logiciel de bureau, plugin Excel, Talo,
- * intégrateurs). Un paiement qui repousse l'échéance lève cette suspension ; une
- * suspension décidée à la main reste en place.
+ * intégrateurs). Un paiement qui repousse l'échéance lève un blocage pour impayé
+ * (automatique ou posé à la main) ; un litige reste en place jusqu'à une réactivation
+ * à la main. Le verrou posé par Talo n'est jamais touché ici.
  */
 @ApplicationScoped
 public class AbonnementService {
@@ -45,7 +47,7 @@ public class AbonnementService {
 
     /** Échéance dépassée (délai de grâce compris) d'un compte actif, hors compte plateforme. */
     public static boolean aSuspendre(Entreprise e, LocalDate aujourdhui, int delaiGrace, boolean comptePlateforme) {
-        return e.estActif()
+        return e.bridgeActif()
                 && !comptePlateforme
                 && e.payeJusquau != null
                 && e.payeJusquau.plusDays(Math.max(0, delaiGrace)).isBefore(aujourdhui);
@@ -54,21 +56,23 @@ public class AbonnementService {
     public static void suspendreAutomatiquement(Entreprise e, LocalDateTime maintenant) {
         e.actif = false;
         e.suspensionAutomatique = true;
+        e.causeSuspension = CauseSuspension.IMPAYE.name();
         e.suspenduLe = maintenant;
         e.motifSuspension = "Abonnement expiré le " + e.payeJusquau.format(JOUR) + " (suspension automatique)";
     }
 
     /**
-     * Après un paiement : réactive un compte suspendu automatiquement dont la nouvelle
-     * échéance couvre aujourd'hui. Renvoie vrai si le compte a été réactivé.
+     * Après un paiement : lève le blocage Bridge pour impayé si la nouvelle échéance
+     * couvre aujourd'hui. Un litige ou un autre motif reste. Renvoie vrai si levé.
      */
     public static boolean reactiverApresPaiement(Entreprise e, LocalDate aujourdhui) {
-        if (e.estActif() || !Boolean.TRUE.equals(e.suspensionAutomatique)
+        if (e.bridgeActif() || e.causeBridge() != CauseSuspension.IMPAYE
                 || e.payeJusquau == null || e.payeJusquau.isBefore(aujourdhui)) {
             return false;
         }
         e.actif = true;
         e.suspensionAutomatique = false;
+        e.causeSuspension = null;
         e.suspenduLe = null;
         e.motifSuspension = null;
         return true;

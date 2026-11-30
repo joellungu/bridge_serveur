@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.middleware.models.ApiClient;
 import org.middleware.models.Entreprise;
@@ -97,11 +96,7 @@ public class ClientAuthFilter implements ContainerRequestFilter {
 
     /** 403 explicite : le logiciel peut afficher le motif au lieu de « clé invalide ». */
     static Map<String, String> corpsSuspendu(Entreprise e) {
-        Map<String, String> m = new LinkedHashMap<>();
-        m.put("code", "COMPTE_SUSPENDU");
-        m.put("erreur", "Compte suspendu. Contactez le support pour le réactiver.");
-        m.put("motif", e.motifSuspension == null ? "" : e.motifSuspension);
-        return m;
+        return e.refusSuspendu();
     }
 
     private void suspendu(ContainerRequestContext ctx, Entreprise e) {

@@ -9,6 +9,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -94,7 +96,70 @@ public class Entreprise extends PanacheEntityBase {
     @Column(name = "dgi_verifie_le")
     public LocalDateTime dgiVerifieLe;
 
-    public boolean estActif() {
+    /** Cause du blocage posé par Bridge : IMPAYE, LITIGE ou AUTRE (voir {@link CauseSuspension}). */
+    @Column(name = "cause_suspension", length = 12)
+    public String causeSuspension;
+
+    /*
+     * Blocage posé par Talo (client suspendu chez Talo : impayé Talo ou litige), recopié
+     * ici pour qu'un accès direct à Bridge (plugin Excel, connexion directe) ne le
+     * contourne pas. Seul Talo le pose et le lève (route interne).
+     */
+    @Column(name = "verrou_talo")
+    public Boolean verrouTalo = false;
+
+    @Column(name = "cause_verrou_talo", length = 12)
+    public String causeVerrouTalo;
+
+    @Column(name = "motif_verrou_talo", length = 500)
+    public String motifVerrouTalo;
+
+    @Column(name = "verrou_talo_le")
+    public LocalDateTime verrouTaloLe;
+
+    /** Pas de blocage propre à Bridge (impayé Bridge ou décision de la plateforme). */
+    public boolean bridgeActif() {
         return !Boolean.FALSE.equals(actif);
+    }
+
+    public boolean verrouilleParTalo() {
+        return Boolean.TRUE.equals(verrouTalo);
+    }
+
+    /** Compte utilisable : ni bloqué par Bridge, ni par Talo. */
+    public boolean estActif() {
+        return bridgeActif() && !verrouilleParTalo();
+    }
+
+    /** Cause du blocage Bridge ; les blocages anciens sans cause : automatique = impayé. */
+    public CauseSuspension causeBridge() {
+        CauseSuspension c = CauseSuspension.lire(causeSuspension);
+        if (c != null) {
+            return c;
+        }
+        return Boolean.TRUE.equals(suspensionAutomatique) ? CauseSuspension.IMPAYE : CauseSuspension.AUTRE;
+    }
+
+    public CauseSuspension causeTalo() {
+        CauseSuspension c = CauseSuspension.lire(causeVerrouTalo);
+        return c == null ? CauseSuspension.AUTRE : c;
+    }
+
+    /**
+     * Corps du refus 403 « COMPTE_SUSPENDU ». Le blocage Bridge passe avant celui de
+     * Talo ; {@code origine} permet à Talo de ne pas prendre son propre verrou pour
+     * un blocage Bridge.
+     */
+    public Map<String, String> refusSuspendu() {
+        boolean talo = bridgeActif() && verrouilleParTalo();
+        CauseSuspension cause = talo ? causeTalo() : causeBridge();
+        String motif = talo ? motifVerrouTalo : motifSuspension;
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("code", "COMPTE_SUSPENDU");
+        m.put("origine", talo ? "TALO" : "BRIDGE");
+        m.put("cause", cause.name());
+        m.put("erreur", cause.message);
+        m.put("motif", motif == null ? "" : motif);
+        return m;
     }
 }

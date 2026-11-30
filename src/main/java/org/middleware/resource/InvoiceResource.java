@@ -388,14 +388,14 @@ public class InvoiceResource {
 
     @POST
     @Path("/upload-excel")
-    @RolesAllowed({"ADMIN", "USER", "admin"})
+    @PermitAll
     @Consumes(MediaType.APPLICATION_OCTET_STREAM)
     @Operation(summary = "Importer un fichier Excel de factures et les soumettre à la DGI")
     public Response uploadExcelInvoices(byte[] data) {
         try {
-            // Récupérer l'entreprise connectée
-            String email = jwt.getClaim("email");
-            Entreprise entreprise = siActive(Entreprise.find("email", email).firstResult());
+            // Entreprise appelante : jeton de connexion Bridge ou clé d'API (Talo transmet
+            // les fichiers du logiciel de bureau avec la clé de l'entreprise).
+            Entreprise entreprise = getAuthenticatedEntreprise();
 
             if (entreprise == null) {
                 return Response.status(Response.Status.UNAUTHORIZED)

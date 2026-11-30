@@ -293,8 +293,7 @@ public class EntrepriseResource {
         }
         if (!entreprise.estActif()) {
             return Response.status(Response.Status.FORBIDDEN)
-                    .entity(Map.of("erreur", "Compte suspendu. Contactez le support.",
-                            "motif", entreprise.motifSuspension == null ? "" : entreprise.motifSuspension))
+                    .entity(entreprise.refusSuspendu())
                     .build();
         }
         HashMap data = buildAuthResponse(entreprise);

@@ -130,6 +130,17 @@ public class CleApiService {
         return e != null && !e.estActif() ? e : null;
     }
 
+    /** Entreprise d'une clé encore valide, quel que soit son état (route interne Talo). */
+    public Entreprise entrepriseDeCle(String cle) {
+        ApiClient c = cle == null || cle.isBlank() ? null : repository.findValidClient(cle);
+        if (c == null) {
+            return null;
+        }
+        return c.entrepriseId != null
+                ? Entreprise.findById(c.entrepriseId)
+                : Entreprise.find("nif", c.nif).firstResult();
+    }
+
     public ApiClient reconnaitre(String cle) {
         ApiClient c = repository.findValidClient(cle);
         if (c == null) {
