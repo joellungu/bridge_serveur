@@ -182,6 +182,14 @@ public class InvoiceEntity extends PanacheEntityBase {
     @Column(name = "error_desc", columnDefinition = "text")
     public String errorDesc;
 
+    /** Moment de la normalisation (confirmation DGI) : période des rapports X et Z. */
+    @Column(name = "normalisee_le")
+    public LocalDateTime normaliseeLe;
+
+    /** Environnement e-MCF utilise pour cette facture : TEST ou PRODUCTION. */
+    @Column(name = "environnement_dgi", length = 12)
+    public String environnementDgi;
+
 
     // === CONSTRUCTEURS ===
     public InvoiceEntity() {

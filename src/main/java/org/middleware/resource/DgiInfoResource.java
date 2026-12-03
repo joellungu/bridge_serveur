@@ -3,6 +3,7 @@ package org.middleware.resource;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.security.PermitAll;
 import jakarta.enterprise.inject.spi.CDI;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -10,8 +11,9 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.eclipse.microprofile.jwt.JsonWebToken;
+import org.middleware.client.EntrepriseAppelante;
 import org.middleware.dto.ApiResponse;
-import org.middleware.models.ApiClient;
 import org.middleware.models.Entreprise;
 import org.middleware.service.DgiService;
 
@@ -21,6 +23,9 @@ public class DgiInfoResource {
 
     @Context
     ContainerRequestContext requestContext;
+
+    @Inject
+    JsonWebToken jwt;
 
     @GET
     @Path("/status")
@@ -82,11 +87,7 @@ public class DgiInfoResource {
     }
 
     private Entreprise getAuthenticatedEntreprise() {
-        Object clientProperty = requestContext != null ? requestContext.getProperty("client") : null;
-        if (clientProperty instanceof ApiClient apiClient && apiClient.nif != null && !apiClient.nif.isBlank()) {
-            Entreprise e = Entreprise.find("nif", apiClient.nif).firstResult();
-            return e != null && e.estActif() ? e : null;
-        }
-        return null;
+        // Clé d'API (Talo, intégrateurs) ou jeton de connexion Bridge.
+        return EntrepriseAppelante.de(requestContext, jwt);
     }
 }

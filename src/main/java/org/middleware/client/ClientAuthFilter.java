@@ -44,7 +44,8 @@ public class ClientAuthFilter implements ContainerRequestFilter {
     public void filter(ContainerRequestContext ctx) {
         // Le chemin peut commencer ou non par « / » selon l'implémentation.
         String path = ctx.getUriInfo().getPath().replaceFirst("^/+", "");
-        if (!(path.startsWith("api/invoice") || path.startsWith("api/info") || path.startsWith("api/compte"))) {
+        if (!(path.startsWith("api/invoice") || path.startsWith("api/info") || path.startsWith("api/compte")
+                || path.startsWith("api/journal") || path.startsWith("api/rapports"))) {
             return;
         }
 

@@ -1,78 +1,53 @@
-# middleware
+# Bridge
 
-This project uses Quarkus, the Supersonic Subatomic Java Framework.
+Passerelle de facturation électronique **DGI RDC** (e-MCF). Bridge ne gère ni
+les clients, ni les produits, ni l'équipe : il normalise les factures, conserve
+la trace fiscale, vérifie les jetons e-MCF et choisit la route DGI
+(`TEST` / `PRODUCTION`) de chaque entreprise.
 
-If you want to learn more about Quarkus, please visit its website: <https://quarkus.io/>.
+## Rôle
 
-## Running the application in dev mode
+- `POST /api/invoice` : normalisation d'une facture (PHASE 1 + PHASE 2).
+- `POST /api/invoice/upload-excel` : import d'un classeur de factures.
+- `GET /api/journal` : journal électronique (toutes les factures, tous états).
+- `GET /api/rapports`, `POST /api/rapports/x|z|a` : rapports DGI X, Z et A.
+- `GET /api/compte` : état léger du compte et de l'environnement DGI.
+- `POST /entreprises/save` : ouverture technique d'un compte Bridge par Talo
+  (vérification du jeton e-MCF, clé d'API).
+- `/plateforme/...` : administration technique des comptes Bridge (suspension,
+  échéances, clés d'API, environnement DGI), réservée aux comptes configurés et
+  utilisée par **Bridge Admin** (`SvelteKitProjets/bridge_admin`).
 
-You can run your application in dev mode that enables live coding using:
+## Clients et Talo
 
-```shell script
-./mvnw quarkus:dev
+Les comptes clients, le catalogue, les utilisateurs et les rapports sont gérés
+par **Talo** (`talo_serveur`). Talo appelle Bridge avec la clé d'API de
+l'entreprise ; le téléphone, le logiciel de bureau et le web client ne parlent
+qu'à Talo. Le propriétaire de la plateforme administre les entreprises depuis
+**Bridge Admin**, jamais depuis un produit client.
+
+## Configuration
+
+Les variables Heroku sont prioritaires, avec des valeurs locales par défaut :
+
+```properties
+quarkus.http.port=${PORT:9090}
+quarkus.datasource.jdbc.url=${JDBC_DATABASE_URL:jdbc:postgresql://localhost:5432/bridge}
+quarkus.datasource.username=${JDBC_DATABASE_USERNAME:postgres}
+quarkus.datasource.password=${JDBC_DATABASE_PASSWORD:}
+dgi.environnement.defaut=${DGI_ENVIRONNEMENT_DEFAUT:TEST}
 ```
 
-> **_NOTE:_**  Quarkus now ships with a Dev UI, which is available in dev mode only at <http://localhost:8080/q/dev/>.
+- `DGI_ENVIRONNEMENT_DEFAUT=TEST` pendant l'homologation, puis `PRODUCTION`.
+- `BRIDGE_PLATEFORME_EMAILS` : e-mails des propriétaires Bridge (accès direct
+  `/plateforme`, utilisé par Bridge Admin).
+- `BRIDGE_INTERNAL_TOKEN` : jeton partagé avec Talo pour les routes internes
+  (synchronisation des verrous, clé d'API à l'inscription).
 
-## Packaging and running the application
+## Développement
 
-The application can be packaged using:
-
-```shell script
-./mvnw package
+```powershell
+.\mvnw.cmd quarkus:dev
+.\mvnw.cmd test
+.\mvnw.cmd package
 ```
-
-It produces the `quarkus-run.jar` file in the `target/quarkus-app/` directory.
-Be aware that it’s not an _über-jar_ as the dependencies are copied into the `target/quarkus-app/lib/` directory.
-
-The application is now runnable using `java -jar target/quarkus-app/quarkus-run.jar`.
-
-If you want to build an _über-jar_, execute the following command:
-
-```shell script
-./mvnw package -Dquarkus.package.jar.type=uber-jar
-```
-
-The application, packaged as an _über-jar_, is now runnable using `java -jar target/*-runner.jar`.
-
-## Creating a native executable
-
-You can create a native executable using:
-
-```shell script
-./mvnw package -Dnative
-```
-
-Or, if you don't have GraalVM installed, you can run the native executable build in a container using:
-
-```shell script
-./mvnw package -Dnative -Dquarkus.native.container-build=true
-```
-
-You can then execute your native executable with: `./target/middleware-1.0.0-SNAPSHOT-runner`
-
-If you want to learn more about building native executables, please consult <https://quarkus.io/guides/maven-tooling>.
-
-## Related Guides
-
-- REST ([guide](https://quarkus.io/guides/rest)): A Jakarta REST implementation utilizing build time processing and Vert.x. This extension is not compatible with the quarkus-resteasy extension, or any of the extensions that depend on it.
-- REST Jackson ([guide](https://quarkus.io/guides/rest#json-serialisation)): Jackson serialization support for Quarkus REST. This extension is not compatible with the quarkus-resteasy extension, or any of the extensions that depend on it
-- Hibernate ORM with Panache ([guide](https://quarkus.io/guides/hibernate-orm-panache)): Simplify your persistence code for Hibernate ORM via the active record or the repository pattern
-- JDBC Driver - PostgreSQL ([guide](https://quarkus.io/guides/datasource)): Connect to the PostgreSQL database via JDBC
-
-## Provided Code
-
-### Hibernate ORM
-
-Create your first JPA entity
-
-[Related guide section...](https://quarkus.io/guides/hibernate-orm)
-
-[Related Hibernate with Panache section...](https://quarkus.io/guides/hibernate-orm-panache)
-
-
-### REST
-
-Easily start your REST Web Services
-
-[Related guide section...](https://quarkus.io/guides/getting-started-reactive#reactive-jax-rs-resources)

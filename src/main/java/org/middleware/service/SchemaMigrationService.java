@@ -21,6 +21,27 @@ public class SchemaMigrationService {
     @Transactional
     void onStart(@Observes StartupEvent event) {
         widenInvoiceCodeColumns();
+        tagInvoiceEnvironment();
+    }
+
+    /**
+     * Les factures creees avant la colonne d'environnement suivent l'environnement
+     * configure de leur entreprise (TEST par defaut). Les rapports de production ne
+     * melangeront donc plus les anciennes factures de test.
+     */
+    private void tagInvoiceEnvironment() {
+        executeAlter("""
+                UPDATE invoicerntity i SET environnement_dgi = COALESCE(
+                    (SELECT COALESCE(NULLIF(e.environnement_dgi, ''), 'TEST')
+                     FROM entreprise e WHERE e.nif = i.nif LIMIT 1), 'TEST')
+                WHERE i.environnement_dgi IS NULL
+                """);
+        executeAlter("""
+                UPDATE rapport_fiscal r SET environnement_dgi = COALESCE(
+                    (SELECT COALESCE(NULLIF(e.environnement_dgi, ''), 'TEST')
+                     FROM entreprise e WHERE e.id = r.entreprise_id LIMIT 1), 'TEST')
+                WHERE r.environnement_dgi IS NULL
+                """);
     }
 
     private void widenInvoiceCodeColumns() {

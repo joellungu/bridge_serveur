@@ -174,6 +174,7 @@ public class InvoiceResource {
 
             // 4. Soumission à la DGI (Phase 1 + Phase 2)
             DgiService dgiService = CDI.current().select(DgiService.class).get();
+            invoiceToProcess.environnementDgi = dgiService.environnementPour(entreprise.email).name();
             InvoiceEntity processedInvoice = dgiService.submitInvoice(invoiceToProcess, getDgiToken(entreprise));
 
             LOG.info("Facture traitée - Status: " + processedInvoice.status);
@@ -288,6 +289,7 @@ public class InvoiceResource {
                     }
 
                     // Soumission à la DGI
+                    invoiceToProcess.environnementDgi = dgiService.environnementPour(entreprise.email).name();
                     InvoiceEntity processedInvoice = dgiService.submitInvoice(invoiceToProcess, getDgiToken(entreprise));
 
                     // Vérifier le résultat
@@ -668,6 +670,30 @@ public class InvoiceResource {
     private static class InvalidExcelFileException extends RuntimeException {
     }
 
+    /** Règles DGI : NIF du client obligatoire pour PM, PC et PL (erreur 42). */
+    static final List<String> CLIENTS_NIF_OBLIGATOIRE = List.of("PM", "PC", "PL");
+    /** Règles DGI : nom du client obligatoire pour PM, PC, PL et AO (erreur 41). */
+    static final List<String> CLIENTS_NOM_OBLIGATOIRE = List.of("PM", "PC", "PL", "AO");
+
+    /**
+     * NIF et nom du client exigés selon le type de client, comme la DGI : un
+     * particulier (PP) peut être facturé sans NIF ni nom. Null si la ligne est conforme.
+     */
+    static String exigenceClient(String clientType, boolean nifVide, boolean nomVide) {
+        String ct = clientType == null ? "" : clientType.trim().toUpperCase();
+        if (nifVide && CLIENTS_NIF_OBLIGATOIRE.contains(ct)) {
+            return "CLIENT_NIF manquant : obligatoire pour un client " + ct + " (erreur DGI 42)";
+        }
+        if (nomVide && CLIENTS_NOM_OBLIGATOIRE.contains(ct)) {
+            return "CLIENT_NAME manquant : obligatoire pour un client " + ct + " (erreur DGI 41)";
+        }
+        return null;
+    }
+
+    private static String sansVide(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
     private String validateRow(Row row) {
         int base = getInvoiceExcelBaseColumn(row);
         int commentOffset = hasExcelCommentColumns(row) ? EXCEL_COMMENT_COLUMN_COUNT : 0;
@@ -675,8 +701,6 @@ public class InvoiceResource {
 
         if (isEmptyCell(row.getCell(base))) return "RN manquant";
         if (isEmptyCell(row.getCell(base + 1))) return "TYPE manquant - doit etre FV, EV, FT, FA, EA ou ET";
-        if (isEmptyCell(row.getCell(base + 2))) return "CLIENT_NIF manquant";
-        if (isEmptyCell(row.getCell(base + 3))) return "CLIENT_NAME manquant";
         if (isEmptyCell(row.getCell(base + 4))) return "CLIENT_TYPE manquant";
         if (isEmptyCell(row.getCell(base + 5))) return "ITEM_CODE manquant";
         if (isEmptyCell(row.getCell(base + 6))) return "ITEM_NAME manquant";
@@ -697,6 +721,9 @@ public class InvoiceResource {
         if (clientType != null && !validClientTypes.contains(clientType.toUpperCase())) {
             return "CLIENT_TYPE invalide. Doit etre: PE, PM, PC, PL, AO ou PP";
         }
+        String exigence = exigenceClient(clientType,
+                isEmptyCell(row.getCell(base + 2)), isEmptyCell(row.getCell(base + 3)));
+        if (exigence != null) return exigence;
 
         String mode = getStringCellValue(row.getCell(base + 16));
         if (mode != null && !Arrays.asList("ht", "ttc").contains(mode.toLowerCase())) {
@@ -789,8 +816,9 @@ public class InvoiceResource {
         invoice.currency = upperTrim(getStringCellValue(row.getCell(base + 12)));
 
         invoice.client = new InvoiceEntity.Client();
-        invoice.client.nif = getStringCellValue(row.getCell(base + 2));
-        invoice.client.name = getStringCellValue(row.getCell(base + 3));
+        // Vides pour un particulier (PP) : omis dans la demande à la DGI.
+        invoice.client.nif = sansVide(getStringCellValue(row.getCell(base + 2)));
+        invoice.client.name = sansVide(getStringCellValue(row.getCell(base + 3)));
         invoice.client.type = upperTrim(getStringCellValue(row.getCell(base + 4)));
         invoice.client.typeDesc = getClientTypeDescription(invoice.client.type);
 
@@ -1157,6 +1185,8 @@ public class InvoiceResource {
     private int normaliserFactures(List<InvoiceEntity> invoices, Entreprise entreprise,
             Map<String, List<Integer>> lignesInvalidesParRn) {
         int rejectedCount = 0;
+        DgiService dgiService = CDI.current().select(DgiService.class).get();
+        String environnement = dgiService.environnementPour(entreprise.email).name();
         for (int i = 0; i < invoices.size(); i++) {
             InvoiceEntity invoice = invoices.get(i);
             List<Integer> lignesInvalides = lignesInvalidesParRn.get(invoice.rn);
@@ -1173,6 +1203,7 @@ public class InvoiceResource {
                 continue;
             }
             calculateInvoiceAmounts(invoice);
+            invoice.environnementDgi = environnement;
             invoices.set(i, normalisationService.normaliser(invoice, entreprise.nif, entreprise.dgiToken));
         }
         return rejectedCount;

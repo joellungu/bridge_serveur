@@ -84,6 +84,13 @@ public class DgiService {
     public InvoiceEntity submitInvoicePhase1(InvoiceEntity invoice, String dgiToken) {
         try {
             LOG.info("=== PHASE 1: Soumission de la facture RN=" + invoice.rn + " ===");
+            // Trace l'environnement e-MCF reellement utilise : les rapports de
+            // production ne doivent pas melanger les factures de test. L'appelant
+            // (compte authentifie) peut l'avoir deja fixe : on le respecte.
+            if ((invoice.environnementDgi == null || invoice.environnementDgi.isBlank())
+                    && invoice.email != null && !invoice.email.isBlank()) {
+                invoice.environnementDgi = environnementPour(invoice.email).name();
+            }
             
             // Vérification que la facture n'est pas déjà soumise
             if ("CONFIRMED".equals(invoice.status)) {
@@ -200,6 +207,7 @@ public class DgiService {
             invoice.counters = extractField(confirmationResponse, "counters");
             invoice.nim = extractField(confirmationResponse, "nim");
             invoice.status = "CONFIRMED";
+            invoice.normaliseeLe = java.time.LocalDateTime.now();
             invoice.errorCode = null;
             invoice.errorDesc = null;
             

@@ -36,8 +36,16 @@ public class InvoiceValidator {
         if (invoice.client == null) {
             errors.add("Le client est obligatoire");
         } else {
-            requireText(errors, invoice.client.name, "Le nom du client est obligatoire");
             requireText(errors, invoice.client.type, "Le type du client est obligatoire");
+            String typeClient = invoice.client.type == null ? "" : invoice.client.type.trim().toUpperCase();
+            // Regles DGI : NIF obligatoire pour PM/PC/PL, nom pour PM/PC/PL/AO.
+            // Un particulier (PP) peut etre facture sans NIF ni nom (erreurs 41/42).
+            if (List.of("PM", "PC", "PL").contains(typeClient)) {
+                requireText(errors, invoice.client.nif, "Le NIF du client est obligatoire pour un client " + typeClient);
+            }
+            if (List.of("PM", "PC", "PL", "AO").contains(typeClient)) {
+                requireText(errors, invoice.client.name, "Le nom du client est obligatoire pour un client " + typeClient);
+            }
         }
 
         if (invoice.operator == null) {

@@ -5,6 +5,7 @@ import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -127,7 +128,7 @@ public class EntrepriseResource {
                 .entity("Champs obligatoires manquants")
                 .build();
         }
-        if (Entreprise.find("email", dto.email).firstResult() != null) {
+        if (Entreprise.find("lower(email) = ?1", dto.email.trim().toLowerCase(Locale.ROOT)).firstResult() != null) {
             return Response.status(Response.Status.CONFLICT)
                     .entity("Email déjà utilisé")
                     .build();
@@ -168,7 +169,7 @@ public class EntrepriseResource {
         user.adresse = dto.adresse;
         user.telephone = dto.telephone;
         user.nomMagasin = dto.nomMagasin;
-        user.email = dto.email;
+        user.email = dto.email.trim().toLowerCase(Locale.ROOT);
         user.isf = dto.isf;
         user.password = BCrypt.hashpw(dto.password, BCrypt.gensalt());
         user.nom = dto.nom;
@@ -283,7 +284,7 @@ public class EntrepriseResource {
     @PermitAll
     public Response login(LoginRequest request) {
         Entreprise entreprise = request == null || request.email == null ? null
-                : Entreprise.find("email", request.email).firstResult();
+                : Entreprise.find("lower(email) = ?1", request.email.trim().toLowerCase(Locale.ROOT)).firstResult();
 
         if (entreprise == null || request.password == null || entreprise.password == null
                 || !BCrypt.checkpw(request.password, entreprise.password)) {

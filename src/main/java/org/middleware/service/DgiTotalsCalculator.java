@@ -39,6 +39,11 @@ public final class DgiTotalsCalculator {
     private DgiTotalsCalculator() {
     }
 
+    /** Taux de TVA du groupe (0,16 pour B…) ; null pour N (tout est taxe) ou un groupe inconnu. */
+    public static BigDecimal taux(String groupe) {
+        return groupe == null ? null : TAUX.get(groupe.trim().toUpperCase(Locale.ROOT));
+    }
+
     /**
      * Résultat du calcul.
      *
