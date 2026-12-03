@@ -746,9 +746,12 @@ public class InvoiceResource {
         }
 
         String taxGroup = getStringCellValue(row.getCell(base + 9));
-        List<String> validTaxGroups = Arrays.asList("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P");
-        if (taxGroup != null && !validTaxGroups.contains(taxGroup.toUpperCase())) {
-            return "ITEM_TAX_GROUP invalide. Doit etre: A (19%), B (13%), E (7%) ou X (Exonere) lisez la doc.";
+        // Groupes FACNO A à P, plus Q, R et S (Loi de Finances Rectificative 2026).
+        List<String> validTaxGroups = Arrays.asList("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+                "N", "O", "P", "Q", "R", "S");
+        if (taxGroup != null && !validTaxGroups.contains(taxGroup.trim().toUpperCase())) {
+            return "ITEM_TAX_GROUP invalide : groupe de taxation DGI de A à S attendu (A exonéré, B 16 %, "
+                    + "C 5 %, O 1 %, Q 8 %, S hors champ...).";
         }
 
         Cell priceCell = row.getCell(base + 7);

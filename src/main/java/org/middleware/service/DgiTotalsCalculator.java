@@ -18,7 +18,12 @@ import org.middleware.models.InvoiceEntity;
  */
 public final class DgiTotalsCalculator {
 
-    /** Taux de TVA par groupe. Le groupe N est traité à part (montant = TVA). */
+    /**
+     * Taux de TVA par groupe. Le groupe N est traité à part (montant = TVA).
+     * Loi de Finances Rectificative 2026 (avis DGI) : Q taxable 8 %, R marché public à
+     * financement extérieur 8 %, S hors champ (auparavant en A, désormais réservé à
+     * l'exonéré).
+     */
     private static final Map<String, BigDecimal> TAUX = Map.ofEntries(
             Map.entry("A", BigDecimal.ZERO),
             Map.entry("B", new BigDecimal("0.16")),
@@ -34,7 +39,10 @@ public final class DgiTotalsCalculator {
             Map.entry("L", BigDecimal.ZERO),
             Map.entry("M", BigDecimal.ZERO),
             Map.entry("O", new BigDecimal("0.01")),
-            Map.entry("P", new BigDecimal("0.01")));
+            Map.entry("P", new BigDecimal("0.01")),
+            Map.entry("Q", new BigDecimal("0.08")),
+            Map.entry("R", new BigDecimal("0.08")),
+            Map.entry("S", BigDecimal.ZERO));
 
     private DgiTotalsCalculator() {
     }
